@@ -24,20 +24,34 @@ app.set('trust proxy', 1);
 
 app.use(helmet());
 
-const origenesPermitidos = (process.env.CORS_ORIGINS || 'http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173')
+const normalizarOrigen = (origen) => origen
+  .trim()
+  .replace(/^["']|["']$/g, '')
+  .replace(/\/+$/, '');
+
+const ORIGENES_POR_DEFECTO = [
+  'http://localhost:5173',
+  'http://localhost:5174',
+  'http://127.0.0.1:5173',
+  'https://valvic-frontend.vercel.app',
+  'https://valvic-patentes.vercel.app'
+];
+
+const origenesConfigurados = (process.env.CORS_ORIGINS || '')
   .split(',')
-  .map(origen => origen.trim())
+  .map(normalizarOrigen)
   .filter(Boolean);
 
-if (!process.env.CORS_ORIGINS) {
-  console.warn('Aviso: CORS_ORIGINS no está definido; se permiten solo orígenes locales de desarrollo.');
-}
+const origenesPermitidos = [...new Set([...ORIGENES_POR_DEFECTO, ...origenesConfigurados])];
+
+console.log('Orígenes CORS permitidos:', origenesPermitidos.join(', '));
 
 app.use(cors({
   origin: (origin, callback) => {
     // Sin Origin: curl, uptime checks, apps nativas
     if (!origin) return callback(null, true);
     if (origenesPermitidos.includes(origin)) return callback(null, true);
+    console.warn('Origen bloqueado por CORS:', origin);
     return callback(null, false);
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
