@@ -1,26 +1,30 @@
 const express = require('express');
 const router = express.Router();
 const productosController = require('../controllers/productos.controller');
+const { requireAuth, requireAdmin } = require('../middleware/auth');
 
-// GET: Obtener todos los productos
-router.get('/productos', productosController.obtenerProductos);
+// GET: Obtener todos los productos (opcional ?categoria=)
+router.get('/productos', requireAuth, productosController.obtenerProductos);
+
+// GET: Verificar si un código ya existe (?codigo=). Va antes de /:id
+router.get('/productos/verificar-codigo', requireAuth, productosController.verificarCodigo);
 
 // GET: Obtener un producto por ID
-router.get('/productos/:id', productosController.obtenerProductoPorId);
+router.get('/productos/:id', requireAuth, productosController.obtenerProductoPorId);
 
-// PUT: Actualizar múltiples productos en lote (BATCH)
-router.put('/productos/batch', productosController.actualizarProductosBatch);
+// PUT: Actualizar múltiples productos en lote (BATCH) (solo administrador)
+router.put('/productos/batch', requireAuth, requireAdmin, productosController.actualizarProductosBatch);
 
-// POST: Crear nuevo producto
-router.post('/productos', productosController.crearProducto);
+// POST: Crear nuevo producto (solo administrador)
+router.post('/productos', requireAuth, requireAdmin, productosController.crearProducto);
 
-// PUT: Actualizar producto individual
-router.put('/productos/:id', productosController.actualizarProducto);
+// PUT: Actualizar producto individual (solo administrador)
+router.put('/productos/:id', requireAuth, requireAdmin, productosController.actualizarProducto);
 
-// PATCH: Actualizar stock (vender)
-router.patch('/productos/:id/stock', productosController.actualizarStock);
+// PATCH: Actualizar stock (vender) - cualquier usuario autenticado
+router.patch('/productos/:id/stock', requireAuth, productosController.actualizarStock);
 
-// DELETE: Eliminar producto
-router.delete('/productos/:id', productosController.eliminarProducto);
+// DELETE: Eliminar producto (solo administrador)
+router.delete('/productos/:id', requireAuth, requireAdmin, productosController.eliminarProducto);
 
 module.exports = router;

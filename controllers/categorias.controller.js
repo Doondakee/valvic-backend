@@ -1,4 +1,7 @@
 const { supabaseInventario } = require('../config/supabase');
+const { responderOk, responderError, responderErrorInterno } = require('../utils/respuesta');
+
+const CAMPOS_CATEGORIA = 'id_categoria, categoria, fecha_creacion';
 
 // ==========================================
 // GET: Obtener todas las categorías (solo nombres)
@@ -7,16 +10,14 @@ const obtenerCategorias = async (req, res) => {
   try {
     const { data, error } = await supabaseInventario
       .from('categorias')
-      .select('id_categoria, categoria, fecha_creacion')
+      .select(CAMPOS_CATEGORIA)
       .order('categoria', { ascending: true });
-    
+
     if (error) throw error;
-    
-    const categorias = data.map(c => c.categoria);
-    res.json(categorias);
+
+    responderOk(res, data.map(c => c.categoria));
   } catch (error) {
-    console.error('Error al obtener categorías:', error);
-    res.status(500).json({ error: error.message });
+    responderErrorInterno(res, 'Error al obtener categorías:', error);
   }
 };
 
@@ -27,14 +28,13 @@ const obtenerCategoriasCompleto = async (req, res) => {
   try {
     const { data, error } = await supabaseInventario
       .from('categorias')
-      .select('id_categoria, categoria, fecha_creacion')
+      .select(CAMPOS_CATEGORIA)
       .order('categoria', { ascending: true });
-    
+
     if (error) throw error;
-    res.json(data);
+    responderOk(res, data);
   } catch (error) {
-    console.error('Error al obtener categorías completas:', error);
-    res.status(500).json({ error: error.message });
+    responderErrorInterno(res, 'Error al obtener categorías completas:', error);
   }
 };
 
@@ -44,9 +44,9 @@ const obtenerCategoriasCompleto = async (req, res) => {
 const crearCategoria = async (req, res) => {
   try {
     const { nombre } = req.body;
-    
+
     if (!nombre || !nombre.trim()) {
-      return res.status(400).json({ error: 'El nombre de la categoría es obligatorio' });
+      return responderError(res, 400, 'El nombre de la categoría es obligatorio');
     }
 
     const nombreTrimmed = nombre.trim();
@@ -59,28 +59,23 @@ const crearCategoria = async (req, res) => {
     if (checkError) throw checkError;
 
     if (existente && existente.length > 0) {
-      return res.status(400).json({ error: 'La categoría ya existe' });
+      return responderError(res, 409, 'La categoría ya existe');
     }
 
     const { data, error } = await supabaseInventario
       .from('categorias')
       .insert({ categoria: nombreTrimmed })
-      .select('id_categoria, categoria, fecha_creacion')
+      .select(CAMPOS_CATEGORIA)
       .single();
 
     if (error) throw error;
 
-    res.status(201).json({ 
-      success: true, 
-      message: `Categoría "${nombreTrimmed}" creada exitosamente`,
-      categoria: data
+    responderOk(res, data, {
+      status: 201,
+      message: `Categoría "${nombreTrimmed}" creada exitosamente`
     });
   } catch (error) {
-    console.error('Error al crear categoría:', error);
-    res.status(500).json({ 
-      error: error.message,
-      details: error.details || 'Error interno del servidor'
-    });
+    responderErrorInterno(res, 'Error al crear categoría:', error);
   }
 };
 
@@ -91,21 +86,21 @@ const editarCategoria = async (req, res) => {
   try {
     const { id } = req.params;
     const { categoria } = req.body;
-    
+
     if (!categoria || !categoria.trim()) {
-      return res.status(400).json({ error: 'El nombre de la categoría es obligatorio' });
+      return responderError(res, 400, 'El nombre de la categoría es obligatorio');
     }
 
     const nombreTrimmed = categoria.trim();
 
-    const { data: existente, error: checkError } = await supabaseInventario
+    const { data: existente, error: findError } = await supabaseInventario
       .from('categorias')
       .select('id_categoria, categoria')
       .eq('id_categoria', id)
       .single();
 
-    if (checkError || !existente) {
-      return res.status(404).json({ error: 'Categoría no encontrada' });
+    if (findError || !existente) {
+      return responderError(res, 404, 'Categoría no encontrada');
     }
 
     const { data: duplicado, error: dupError } = await supabaseInventario
@@ -117,17 +112,14 @@ const editarCategoria = async (req, res) => {
     if (dupError) throw dupError;
 
     if (duplicado && duplicado.length > 0) {
-      return res.status(400).json({ error: 'Ya existe una categoría con ese nombre' });
+      return responderError(res, 409, 'Ya existe una categoría con ese nombre');
     }
 
     const { data, error } = await supabaseInventario
       .from('categorias')
-      .update({ 
-        categoria: nombreTrimmed,
-        fecha_creacion: new Date()
-      })
+      .update({ categoria: nombreTrimmed })
       .eq('id_categoria', id)
-      .select()
+      .select(CAMPOS_CATEGORIA)
       .single();
 
     if (error) throw error;
@@ -138,17 +130,22 @@ const editarCategoria = async (req, res) => {
       .eq('categoria', existente.categoria);
 
     if (updateError) {
-      console.error('Error al actualizar productos:', updateError);
+      // Compensación: si falla la actualización de productos, revertimos la categoría
+      const { error: rollbackError } = await supabaseInventario
+        .from('categorias')
+        .update({ categoria: existente.categoria })
+        .eq('id_categoria', id);
+
+      if (rollbackError) {
+        responderErrorInterno(res, 'No se pudo revertir la categoría tras el fallo:', rollbackError);
+      }
+
+      throw updateError;
     }
 
-    res.json({ 
-      success: true, 
-      message: `Categoría actualizada exitosamente`,
-      categoria: data
-    });
+    responderOk(res, data, { message: 'Categoría actualizada exitosamente' });
   } catch (error) {
-    console.error('Error al actualizar categoría:', error);
-    res.status(500).json({ error: error.message });
+    responderErrorInterno(res, 'Error al actualizar categoría:', error);
   }
 };
 
@@ -158,7 +155,7 @@ const editarCategoria = async (req, res) => {
 const eliminarCategoria = async (req, res) => {
   try {
     const { id } = req.params;
-    
+
     const { data: categoria, error: findError } = await supabaseInventario
       .from('categorias')
       .select('categoria')
@@ -166,7 +163,7 @@ const eliminarCategoria = async (req, res) => {
       .single();
 
     if (findError || !categoria) {
-      return res.status(404).json({ error: 'Categoría no encontrada' });
+      return responderError(res, 404, 'Categoría no encontrada');
     }
 
     const { data: productos, error: checkError } = await supabaseInventario
@@ -178,10 +175,12 @@ const eliminarCategoria = async (req, res) => {
     if (checkError) throw checkError;
 
     if (productos && productos.length > 0) {
-      return res.status(400).json({ 
-        error: `No se puede eliminar la categoría "${categoria.categoria}" porque tiene productos asociados`,
-        tieneProductos: true
-      });
+      return responderError(
+        res,
+        400,
+        `No se puede eliminar la categoría "${categoria.categoria}" porque tiene productos asociados`,
+        { tieneProductos: true }
+      );
     }
 
     const { error } = await supabaseInventario
@@ -191,13 +190,11 @@ const eliminarCategoria = async (req, res) => {
 
     if (error) throw error;
 
-    res.json({ 
-      success: true, 
-      message: `Categoría "${categoria.categoria}" eliminada exitosamente` 
+    responderOk(res, undefined, {
+      message: `Categoría "${categoria.categoria}" eliminada exitosamente`
     });
   } catch (error) {
-    console.error('Error al eliminar categoría:', error);
-    res.status(500).json({ error: error.message });
+    responderErrorInterno(res, 'Error al eliminar categoría:', error);
   }
 };
 
