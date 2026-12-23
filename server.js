@@ -3,7 +3,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 
 if (!process.env.JWT_SECRET) {
   console.error('ERROR: falta la variable de entorno JWT_SECRET. Agregala al .env antes de iniciar el servidor.');
